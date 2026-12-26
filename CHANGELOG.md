@@ -6,6 +6,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-26
+
 ### Added
 
 - Optional local daily credit budget via `WORKBUDDY_MCP_DAILY_CREDIT_LIMIT`:
