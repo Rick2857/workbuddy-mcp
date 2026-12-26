@@ -4,6 +4,8 @@ import os
 import sqlite3
 import subprocess
 import sys
+import threading
+import time
 import unittest
 import uuid
 from contextlib import closing
@@ -14,7 +16,7 @@ from unittest.mock import patch
 
 from workbuddy_mcp.errors import BridgeError, BusyError, ReadOnlyError, error_payload
 from workbuddy_mcp.models import task_defaults_from_env
-from workbuddy_mcp.tasks import VERSION, Tasks, check_schema, is_busy_error, schedule
+from workbuddy_mcp.tasks import VERSION, Tasks, check_schema, is_busy_error, prune_backups, schedule
 from .fixtures import BridgeCase, TABLES, model_fixture
 
 
@@ -841,6 +843,7 @@ class BridgeTests(BridgeCase):
         first = self.tasks.run_once(tid)
         self.assertIsNone(first["baseline_run_id"])
         self.assertEqual(first["previous_next_run_at"], active["next_run_at"])
+        self.assertIsInstance(first["triggered_at_ms"], int)
         self.db.execute("""INSERT INTO automation_runs
             (thread_id,automation_id,status,runs_json,result_success,created_at,updated_at)
             VALUES('r-old',?,'ACCEPTED','[]',1,1,2)""", (tid,))
@@ -880,6 +883,38 @@ class BridgeTests(BridgeCase):
                 self.tasks.wait(tid, timeout_seconds=timeout)
             self.assertEqual(bad.exception.code, "INVALID_ARGUMENT")
 
+    def test_wait_trigger_time_and_cancel_event(self):
+        tid = self.tasks.create("等待因果", "OK", self.when)["id"]
+        self.tasks.change(tid, "enable")
+        for run_id, created in (("old", 10), ("new", 100)):
+            self.db.execute("""INSERT INTO automation_runs
+                (thread_id,automation_id,status,runs_json,result_success,created_at,updated_at)
+                VALUES(?,?,'ACCEPTED','[]',1,?,?)""", (run_id, tid, created, created))
+        found = self.tasks.wait(tid, timeout_seconds=0, after_created_at_ms=100)
+        self.assertTrue(found["found"])
+        self.assertEqual(found["run"]["run_id"], "new")
+        self.assertEqual(found["after_created_at_ms"], 100)
+        none = self.tasks.wait(tid, timeout_seconds=0, after_created_at_ms=101)
+        self.assertFalse(none["found"])
+        self.assertTrue(none["timed_out"])
+        for bad_time in (-1, "10", True):
+            with self.subTest(bad_time=bad_time), self.assertRaises(BridgeError) as bad:
+                self.tasks.wait(tid, timeout_seconds=0, after_created_at_ms=bad_time)
+            self.assertEqual(bad.exception.code, "INVALID_ARGUMENT")
+        cancel = threading.Event()
+
+        def stop_later():
+            time.sleep(0.2)
+            cancel.set()
+
+        worker = threading.Thread(target=stop_later, daemon=True)
+        worker.start()
+        started = time.monotonic()
+        stopped = self.tasks.wait(tid, timeout_seconds=10, after_created_at_ms=101, cancel_event=cancel)
+        self.assertTrue(stopped["timed_out"])
+        self.assertFalse(stopped["found"])
+        self.assertLess(time.monotonic() - started, 3)
+
     def test_runtime_exposes_used_credits(self):
         tid = self.tasks.create("积分", "OK", self.when)["id"]
         self.db.execute("""INSERT INTO automation_runs
@@ -899,6 +934,54 @@ class BridgeTests(BridgeCase):
         broken = self.tasks.get(tid)["runs"][0]
         self.assertNotIn("used_credits", broken["runtime"])
         self.assertIn("credit_json", broken["parse_errors"])
+
+    def test_daily_credit_budget_guard_and_doctor(self):
+        tid = self.tasks.create("预算", "OK", self.when)["id"]
+        with patch.dict(os.environ, {"WORKBUDDY_MCP_DAILY_CREDIT_LIMIT": "5"}):
+            status = self.tasks.doctor()["budget"]
+            self.assertTrue(status["ok"])
+            self.assertEqual(status["limit"], 5.0)
+            self.assertEqual((status["spent_today"], status["remaining"], status["exceeded"]),
+                             (0.0, 5.0, False))
+            self.assertEqual(self.tasks.change(tid, "enable")["status"], "ACTIVE")
+            now = int(datetime.now(timezone.utc).timestamp() * 1000)
+            self.db.execute("""INSERT INTO automation_runs
+                (thread_id,automation_id,status,runs_json,metadata_json,result_success,created_at,updated_at)
+                VALUES('budget-run',?,'ACCEPTED','[]',?,1,?,?)""",
+                            (tid, json.dumps({"sessionId": "budget-session"}), now, now + 1))
+            self.db.execute("""UPDATE sessions SET id='budget-session',model='actual',thought_level='high',
+                               context_window=600000,is_background_automation=1,session_settings=?""",
+                            (json.dumps({"conversationTags": {"automationId": tid}}),))
+            self.db.execute("""INSERT INTO session_usage(session_id,used,size,credit_json)
+                               VALUES('budget-session',123,600000,?)""",
+                            (json.dumps({"model-a": 2, "model-b": 1.5}),))
+            status = self.tasks.doctor()["budget"]
+            self.assertEqual(status["spent_today"], 3.5)
+            self.assertEqual(status["remaining"], 1.5)
+            self.assertEqual(status["credited_runs"], 1)
+            self.assertFalse(status["exceeded"])
+        with patch.dict(os.environ, {"WORKBUDDY_MCP_DAILY_CREDIT_LIMIT": "3"}):
+            report = self.tasks.doctor()
+            self.assertFalse(report["ok"])
+            self.assertFalse(report["budget"]["ok"])
+            self.assertTrue(report["budget"]["exceeded"])
+            self.assertEqual(report["budget"]["reason"], "BUDGET_EXCEEDED")
+            with self.assertRaises(BridgeError) as caught:
+                self.tasks.run_once(tid)
+            self.assertEqual(caught.exception.code, "BUDGET_EXCEEDED")
+            self.assertEqual(caught.exception.details["spent_today"], 3.5)
+            self.assertEqual(self.tasks.change(tid, "pause")["status"], "PAUSED")
+            with self.assertRaises(BridgeError) as caught:
+                self.tasks.change(tid, "enable")
+            self.assertEqual(caught.exception.code, "BUDGET_EXCEEDED")
+        with patch.dict(os.environ, {"WORKBUDDY_MCP_DAILY_CREDIT_LIMIT": "not-a-number"}):
+            report = self.tasks.doctor()
+            self.assertFalse(report["ok"])
+            self.assertFalse(report["budget"]["ok"])
+            self.assertEqual(report["budget"]["reason"], "INVALID_CONFIGURATION")
+            with self.assertRaises(BridgeError) as caught:
+                self.tasks.change(tid, "enable")
+            self.assertEqual(caught.exception.code, "INVALID_CONFIGURATION")
 
     def test_list_can_include_deleted_and_drifted(self):
         live = self.tasks.create("正常", "OK", self.when)["id"]
@@ -998,6 +1081,45 @@ class BridgeTests(BridgeCase):
         self.assertEqual(Path(data["home"]).resolve(), (self.root / "profile-from-env").resolve())
         self.assertEqual(Path(data["state"]).resolve(), (self.root / "state-from-env").resolve())
         self.assertEqual(data["model"], "switchable")
+
+    def test_doctor_redact_hides_local_identity(self):
+        self.tasks.create("正常", "OK", self.when)
+        drifted = self.tasks.create("漂移", "OK", self.when)["id"]
+        self.db.execute("UPDATE automations SET cwds='[]' WHERE id=?", (drifted,))
+        plain = self.tasks.doctor()
+        self.assertFalse(plain["redacted"])
+        self.assertEqual(plain["profile"]["path"], str(self.root))
+        self.assertEqual(plain["account"]["user_id"], self.uid)
+        self.assertEqual(plain["tasks"]["drifted_tasks"][0]["id"], drifted)
+        self.assertNotEqual(plain["backups"]["latest"], "<redacted>")
+        hidden = self.tasks.doctor(redact=True)
+        self.assertTrue(hidden["redacted"])
+        self.assertEqual(hidden["profile"]["path"], "<redacted>")
+        self.assertEqual(hidden["account"]["user_id"], "<redacted>")
+        self.assertEqual(hidden["tasks"]["drifted_tasks"][0]["id"], "<redacted>")
+        self.assertEqual(hidden["tasks"]["drifted_tasks"][0]["name"], "<redacted>")
+        self.assertEqual(hidden["backups"]["latest"], "<redacted>")
+        self.assertTrue(hidden["ok"])
+        self.assertEqual(hidden["tasks"]["owned"], 1)
+
+    def test_backup_max_age_env_and_validation(self):
+        directory = self.tasks.state / "backups"
+        directory.mkdir(parents=True)
+        now = time.time()
+        old = directory / "before-00001-aaaaaaaa.db"
+        recent = directory / "before-00002-bbbbbbbb.db"
+        old.write_bytes(b"old")
+        recent.write_bytes(b"recent")
+        os.utime(old, (now - 10 * 86400, now - 10 * 86400))
+        os.utime(recent, (now, now))
+        with patch.dict(os.environ, {"WORKBUDDY_MCP_BACKUP_MAX_AGE_DAYS": "7"}):
+            removed = prune_backups(directory, keep=2)
+        self.assertEqual(removed, [old.name])
+        self.assertTrue(recent.exists())
+        with patch.dict(os.environ, {"WORKBUDDY_MCP_BACKUP_MAX_AGE_DAYS": "0"}):
+            with self.assertRaises(BridgeError) as bad:
+                prune_backups(directory, keep=2)
+        self.assertEqual(bad.exception.code, "INVALID_CONFIGURATION")
 
 
 if __name__ == "__main__":

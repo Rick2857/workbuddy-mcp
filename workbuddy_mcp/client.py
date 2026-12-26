@@ -15,7 +15,8 @@ HERE = Path(__file__).resolve().parent.parent
 TOOLS = {"run-once": "wb_run_once"}
 ENV_PASSTHROUGH = ("WORKBUDDY_MCP_PROFILE", "WORKBUDDY_MCP_STATE", "WORKBUDDY_MCP_DEFAULT_MODEL",
                    "WORKBUDDY_MCP_DEFAULT_THINKING", "WORKBUDDY_MCP_DEFAULT_REASONING_EFFORT",
-                   "WORKBUDDY_MCP_DEFAULT_CONTEXT_WINDOW")
+                   "WORKBUDDY_MCP_DEFAULT_CONTEXT_WINDOW", "WORKBUDDY_MCP_DAILY_CREDIT_LIMIT",
+                   "WORKBUDDY_MCP_BACKUP_MAX_AGE_DAYS")
 
 
 @asynccontextmanager
@@ -46,7 +47,9 @@ async def run():
     list_cmd.add_argument("--cursor")
     list_cmd.add_argument("--include-deleted", action=argparse.BooleanOptionalAction, default=False)
     list_cmd.add_argument("--include-drifted", action=argparse.BooleanOptionalAction, default=False)
-    commands.add_parser("doctor").add_argument("--deep", action="store_true")
+    doctor = commands.add_parser("doctor")
+    doctor.add_argument("--deep", action="store_true")
+    doctor.add_argument("--redact", action="store_true")
     commands.add_parser("models").add_argument("--model-id")
     create = commands.add_parser("create", help="Create a PAUSED task")
     for arg in ("name", "prompt", "when"):
@@ -80,6 +83,8 @@ async def run():
     wait = commands.add_parser("wait", help="Wait for a run newer than a baseline to finish")
     wait.add_argument("task_id")
     wait.add_argument("--after-run-id")
+    wait.add_argument("--after-created-at-ms", type=int,
+                      help="ignore runs created before this Unix millisecond timestamp")
     wait.add_argument("--timeout-seconds", type=int, default=60)
     options = vars(parser.parse_args())
     action = options.pop("action")

@@ -11,7 +11,7 @@ from pydantic import AnyUrl
 
 from workbuddy_mcp.client import call, connect
 from workbuddy_mcp.server import serve
-from workbuddy_mcp.tasks import SCHEMA, Tasks
+from workbuddy_mcp.tasks import SCHEMA, Tasks, encode_position
 from .fixtures import BridgeCase, TEST_HASHES
 
 READ = {"wb_get", "wb_list", "wb_models", "wb_doctor", "wb_wait"}
@@ -58,6 +58,10 @@ class StdioTests(BridgeCase):
             self.assertIn("workbuddy://tasks/{task_id}", templates)
             self.assertIn("workbuddy://tasks/{task_id}/runs/{run_id}/pages/{offset}", templates)
             self.assertIn("workbuddy://tasks/{task_id}/run-pages/{runs_cursor}", templates)
+            self.assertIn("workbuddy://tasks/pages/{cursor}", templates)
+            self.assertIn("workbuddy://tasks/deleted/pages/{cursor}", templates)
+            self.assertIn("workbuddy://tasks/drifted/pages/{cursor}", templates)
+            self.assertIn("workbuddy://tasks/all/pages/{cursor}", templates)
             listed = json.loads((await client.read_resource(AnyUrl("workbuddy://tasks"))).contents[0].text)
             self.assertTrue(listed["writable"])
             self.assertIn(tid, [task["id"] for task in listed["tasks"]])
@@ -85,7 +89,21 @@ class StdioTests(BridgeCase):
             self.assertEqual(summary["count"], 1)
             self.assertIsNone(summary["next_cursor"])
             self.assertEqual([t["id"] for t in summary["tasks"]], [tid])
+            future_cursor = encode_position(10**15, "zz")
+            page_doc = json.loads((await client.read_resource(
+                AnyUrl(f"workbuddy://tasks/all/pages/{future_cursor}"))).contents[0].text)
+            self.assertEqual(page_doc["count"], 1)
+            self.assertEqual([task["id"] for task in page_doc["tasks"]], [tid])
+            waited = await call(client, "wb_wait", task_id=tid, timeout_seconds=0)
+            self.assertTrue(waited["found"])
+            self.assertFalse(waited["finished"])
+            self.assertTrue(waited["timed_out"])
+            self.assertEqual(waited["run"]["run_id"], "r")
             self.assertTrue((await call(client, "wb_doctor"))["ok"])
+            redacted = await call(client, "wb_doctor", redact=True)
+            self.assertTrue(redacted["redacted"])
+            self.assertEqual(redacted["profile"]["path"], "<redacted>")
+            self.assertEqual(redacted["account"]["user_id"], "<redacted>")
             missing = await client.call_tool("wb_get", {"task_id": str(uuid.uuid4())})
             self.assertTrue(missing.isError)
             self.assertIn("TASK_NOT_FOUND: ", missing.content[0].text)

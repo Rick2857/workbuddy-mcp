@@ -6,6 +6,25 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Optional local daily credit budget via `WORKBUDDY_MCP_DAILY_CREDIT_LIMIT`:
+  `wb_doctor.budget` reports observed `used_credits` for bridge-like tasks since local
+  midnight, and new `wb_enable`/`wb_run_once` calls fail with `BUDGET_EXCEEDED` once the
+  limit is reached. Invalid values fail with `INVALID_CONFIGURATION`. This guards bridge
+  writes only; WorkBuddy's own scheduled runs are not capped.
+- `wb_doctor(redact=true)` masks the local profile path, account UUID, drifted task
+  ids/names and backup filename for sharing.
+- Task-list MCP resource templates `workbuddy://tasks/pages/{cursor}`,
+  `workbuddy://tasks/deleted/pages/{cursor}`, `workbuddy://tasks/drifted/pages/{cursor}`
+  and `workbuddy://tasks/all/pages/{cursor}` expose `next_cursor` pages.
+- `wb_run_once` returns `triggered_at_ms`; `wb_wait` accepts `after_created_at_ms` to
+  ignore runs older than the trigger, and runs its polling asynchronously so an MCP
+  cancellation notification stops polling within about a second.
+- `WORKBUDDY_MCP_BACKUP_MAX_AGE_DAYS` optionally deletes snapshots older than that mtime
+  age even while they are still within the newest 20 (invalid values report
+  `INVALID_CONFIGURATION`).
+
 ### Fixed
 
 - Malformed `when` timestamps and stored one-shot `scheduled_at` values now return
@@ -20,6 +39,8 @@ All notable changes are recorded here. The format follows
 
 ### Changed
 
+- `wb_list` and `wb_doctor` task scans select only the summary/drift columns they need
+  instead of loading prompt text from every bridge task.
 - Normalize `WORKBUDDY_MCP_DEFAULT_MODEL` like explicit model lookups, update tool
   descriptions to refer to `wb_models.bridge_defaults`, and report a pre-existing task
   workspace directory as `INVALID_ARGUMENT` instead of a raw `FileExistsError`.

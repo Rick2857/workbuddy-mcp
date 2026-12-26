@@ -68,11 +68,13 @@ class CreateResult(TaskSummary):
 class RunOnceResult(TaskSummary):
     baseline_run_id: str | None = None
     previous_next_run_at: str | None = None
+    triggered_at_ms: int | None = None
 
 
 class WaitResult(_Model):
     task_id: str
     baseline_run_id: str | None = None
+    after_created_at_ms: int | None = None
     found: bool = False
     finished: bool = False
     timed_out: bool = False
@@ -160,6 +162,19 @@ class BackupCheck(_Model):
     latest_age_seconds: int | None = None
 
 
+class BudgetCheck(_Model):
+    ok: bool = False
+    currency: str = "credits"
+    period: str = "local_day"
+    limit: float | None = None
+    spent_today: float | None = None
+    remaining: float | None = None
+    exceeded: bool = False
+    credited_runs: int = 0
+    source: str = "bridge_tasks"
+    reason: str | None = None
+
+
 class DatabaseCheck(_Model):
     ok: bool = False
     quick_check: str | None = None
@@ -168,6 +183,7 @@ class DatabaseCheck(_Model):
 
 class DoctorResult(_Model):
     ok: bool = False
+    redacted: bool = False
     profile: ProfileCheck = Field(default_factory=ProfileCheck)
     version: VersionCheck = Field(default_factory=VersionCheck)
     schema_: SchemaCheck = Field(default_factory=SchemaCheck, alias="schema")
@@ -176,12 +192,13 @@ class DoctorResult(_Model):
     models: ModelCheck = Field(default_factory=ModelCheck)
     tasks: TaskCounts = Field(default_factory=TaskCounts)
     backups: BackupCheck = Field(default_factory=BackupCheck)
+    budget: BudgetCheck = Field(default_factory=BudgetCheck)
     write: bool = False
     database: DatabaseCheck = Field(default_factory=DatabaseCheck)
 
 
 __all__ = [
-    "AccountCheck", "BackupCheck", "CreateResult", "DatabaseCheck", "DeleteResult", "DoctorResult",
+    "AccountCheck", "BackupCheck", "BudgetCheck", "CreateResult", "DatabaseCheck", "DeleteResult", "DoctorResult",
     "DriftedTask",
     "ListResult", "ModelCheck", "ProfileCheck", "RunInfo", "RunOnceResult", "RuntimeInfo", "SchemaCheck",
     "TableCheck", "TaskCounts", "TaskDetail", "TaskSummary", "TriggerCheck", "VersionCheck",

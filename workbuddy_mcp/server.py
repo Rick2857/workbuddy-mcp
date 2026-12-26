@@ -1,6 +1,8 @@
 """Local stdio only. No API keys, web server, desktop control, or forwarded SQL."""
 import argparse
+import asyncio
 import json
+import threading
 from pathlib import Path
 from typing import Any, cast
 
@@ -133,25 +135,38 @@ def serve(tasks: Tasks):
                                           page_size, include_evidence, runs_cursor, include_deleted))
 
     @mcp.tool(annotations=read)
-    def wb_wait(task_id: str, after_run_id: str | None = None, timeout_seconds: StrictInt = 60) -> WaitResult:
+    async def wb_wait(task_id: str, after_run_id: str | None = None, timeout_seconds: StrictInt = 60,
+                      after_created_at_ms: StrictInt | None = None) -> WaitResult:
         """Wait (bounded, read-only) for a run newer than after_run_id to reach a terminal state.
         Pass the baseline_run_id returned by wb_run_once as after_run_id (null waits for any
-        terminal run). timeout_seconds is 0-600; polls once per second and returns early when the
-        run finishes. The result reports found/finished/timed_out, elapsed_seconds and the newest
-        matching run without output text; fetch that run's output with wb_get(run_id=...).
-        Waiting does not spend credits; it only observes WorkBuddy's runs."""
-        return cast(WaitResult, tasks.wait(task_id, after_run_id, timeout_seconds))
+        terminal run). To narrow the match when other runs may exist, also pass the triggered_at_ms
+        returned by wb_run_once as after_created_at_ms; runs older than that instant are ignored.
+        timeout_seconds is 0-600; polls once per second and returns early when the run finishes.
+        The result reports found/finished/timed_out, elapsed_seconds and the newest matching run
+        without output text; fetch that run's output with wb_get(run_id=...). Waiting does not
+        spend credits; it only observes WorkBuddy's runs. An MCP cancellation notification stops
+        server-side polling within about a second."""
+        cancel = threading.Event()
+        try:
+            result = await asyncio.to_thread(tasks.wait, task_id, after_run_id, timeout_seconds,
+                                              after_created_at_ms=after_created_at_ms,
+                                              cancel_event=cancel)
+            return cast(WaitResult, result)
+        finally:
+            cancel.set()
 
     @mcp.tool(annotations=read)
-    def wb_doctor(deep: StrictBool = False) -> DoctorResult:
+    def wb_doctor(deep: StrictBool = False, redact: StrictBool = False) -> DoctorResult:
         """Report readiness instead of failing: latest verified vs actual WorkBuddy version and
         whether the actual version is verified, per-table schema state (verified DDL hash or
         compatible additive drift, with a reason when incompatible), trigger presence, account
         matching, model catalog, backup freshness, owned task counts and drifted bridge-like
         tasks (tasks.drifted / drifted_active / drifted_tasks). deep adds a PRAGMA quick_check
-        whose result also gates database.ok and the top-level ok. Use it first when any other
-        tool is rejected."""
-        return cast(DoctorResult, tasks.doctor(deep))
+        whose result also gates database.ok and the top-level ok. budget reports observed
+        bridge-task credits for the local day and the optional WORKBUDDY_MCP_DAILY_CREDIT_LIMIT;
+        redact=true masks the local profile path, account UUID, drifted task ids/names and backup
+        filename for sharing. Use it first when any other tool is rejected."""
+        return cast(DoctorResult, tasks.doctor(deep, redact))
 
     if tasks.write:
         @mcp.tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=False,
@@ -223,8 +238,8 @@ def serve(tasks: Tasks):
             existing schedule is unchanged. This spends credits as soon as WorkBuddy polls, and
             starting it still depends on WorkBuddy being running. Do not repeat it while a run
             is queued. Returns baseline_run_id (the newest run before this trigger, or null) and
-            previous_next_run_at so the new run can be waited for with wb_wait(after_run_id=...)
-            and read with wb_get(run_id=...)."""
+            previous_next_run_at and triggered_at_ms so the new run can be waited for with
+            wb_wait(after_run_id=..., after_created_at_ms=...) and read with wb_get(run_id=...)."""
             return cast(RunOnceResult, tasks.run_once(task_id))
 
     @mcp.resource("workbuddy://tasks", name="bridge-tasks", mime_type="application/json",
@@ -246,6 +261,35 @@ def serve(tasks: Tasks):
                   description="Tasks including both soft-deleted and bridge-like drifted ones.")
     def bridge_tasks_all() -> str:
         return json.dumps(tasks.list(limit=200, include_deleted=True, include_drifted=True), ensure_ascii=False)
+
+    def tasks_resource_page(cursor: str, include_deleted: bool = False,
+                            include_drifted: bool = False) -> str:
+        return json.dumps(tasks.list(limit=200, cursor=cursor, include_deleted=include_deleted,
+                                     include_drifted=include_drifted), ensure_ascii=False)
+
+    @mcp.resource("workbuddy://tasks/pages/{cursor}", name="bridge-tasks-page",
+                  mime_type="application/json",
+                  description="Next page of bridge tasks: pass next_cursor from a previous task resource.")
+    def bridge_tasks_page(cursor: str) -> str:
+        return tasks_resource_page(cursor)
+
+    @mcp.resource("workbuddy://tasks/deleted/pages/{cursor}", name="bridge-tasks-deleted-page",
+                  mime_type="application/json",
+                  description="Next page of tasks including soft-deleted ones; pass next_cursor.")
+    def bridge_tasks_deleted_page(cursor: str) -> str:
+        return tasks_resource_page(cursor, include_deleted=True)
+
+    @mcp.resource("workbuddy://tasks/drifted/pages/{cursor}", name="bridge-tasks-drifted-page",
+                  mime_type="application/json",
+                  description="Next page of tasks including drifted bridge-like ones; pass next_cursor.")
+    def bridge_tasks_drifted_page(cursor: str) -> str:
+        return tasks_resource_page(cursor, include_drifted=True)
+
+    @mcp.resource("workbuddy://tasks/all/pages/{cursor}", name="bridge-tasks-all-page",
+                  mime_type="application/json",
+                  description="Next page including soft-deleted and drifted bridge-like tasks; pass next_cursor.")
+    def bridge_tasks_all_page(cursor: str) -> str:
+        return tasks_resource_page(cursor, include_deleted=True, include_drifted=True)
 
     @mcp.resource("workbuddy://tasks/{task_id}", name="bridge-task", mime_type="application/json",
                   description="One bridge task with its prompt and the newest run summary.")
