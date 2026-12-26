@@ -1,6 +1,6 @@
 [project]
 name = "codex-workbuddy-mcp"
-version = "0.2.2"
+version = "0.2.3"
 description = "Local stdio MCP bridge for WorkBuddy AI scheduled tasks on Windows"
 readme = "README.md"
 license = "MIT"

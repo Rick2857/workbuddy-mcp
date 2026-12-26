@@ -1088,7 +1088,7 @@ class BridgeTests(BridgeCase):
         self.db.execute("UPDATE automations SET cwds='[]' WHERE id=?", (drifted,))
         plain = self.tasks.doctor()
         self.assertFalse(plain["redacted"])
-        self.assertEqual(plain["profile"]["path"], str(self.root))
+        self.assertEqual(plain["profile"]["path"], str(self.tasks.profile))
         self.assertEqual(plain["account"]["user_id"], self.uid)
         self.assertEqual(plain["tasks"]["drifted_tasks"][0]["id"], drifted)
         self.assertNotEqual(plain["backups"]["latest"], "<redacted>")

@@ -6,6 +6,14 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-26
+
+### Fixed
+
+- Make the `wb_doctor(redact=true)` test compare the profile path with the resolved
+  `Tasks.profile` value, so GitHub Windows runners using an 8.3 short temp path pass.
+  No runtime behavior changes from 0.2.2.
+
 ## [0.2.2] - 2026-12-26
 
 ### Added
