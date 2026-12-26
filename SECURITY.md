@@ -18,9 +18,10 @@ window to fix the issue before publishing details.
 
 ## Supported versions
 
-Only the latest `main` and the most recent release are supported. This is a Windows
-only, single-user adapter; older WorkBuddy versions are rejected by design rather than
-patched.
+Only the latest `main` and the most recent release are supported. This is a Windows-only,
+single-user adapter. The WorkBuddy version string is diagnostic; the bridge refuses to
+operate when the task tables, referenced columns, type affinities, INSERT constraints or
+account match no longer satisfy its schema contract.
 
 ## Threat model
 
@@ -38,14 +39,16 @@ What this project assumes and what it will not protect against:
 - **No network.** The server speaks stdio only. It opens no port, sends no telemetry
   and uses no credentials. The CLI spawns a local child process with a standard
   environment.
-- **Explicit write mode.** Read tools are registered only in read-only mode; `--write`
-  is required for creation and changes, and every write is preceded by a checked
-  snapshot of the database.
-- **Fail closed.** An unknown WorkBuddy version, a changed task table, an unexpected
-  trigger, an ambiguous account or a task whose name prefix or workspace changed is
-  rejected rather than guessed.
-- **Ownership.** Only tasks created by this bridge (`[WB-MCP] ` prefix plus a
-  dedicated workspace under `%LOCALAPPDATA%`) are listed or modified.
+- **Explicit write mode.** Only read tools are registered unless `--write` is passed.
+  A checked snapshot is taken before the first write of a batch and refreshed after each
+  successful commit.
+- **Fail closed.** A changed task or dependency table, an unexpected trigger, an
+  ambiguous account or a task whose name prefix or workspace changed is rejected rather
+  than guessed.
+- **Ownership.** Tasks created by this bridge (`[WB-MCP] ` prefix plus a dedicated
+  workspace under `%LOCALAPPDATA%`) are listed and modified by default. The explicit
+  `include_deleted` / `include_drifted` flags can expose soft-deleted or drifted
+  bridge-like tasks for inspection, but writes to drifted tasks still fail closed.
 
 Out of scope: vulnerabilities in WorkBuddy itself, account-level credit spend caused
 by tasks the user authorized, model quality, and the terms of use of WorkBuddy or any

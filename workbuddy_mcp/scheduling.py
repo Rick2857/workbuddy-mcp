@@ -9,6 +9,14 @@ DAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
 RULE_ERROR = "排期规则无法识别，请在 WorkBuddy 中检查该任务的排期"
 
 
+def _parse_once(value):
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError):
+        raise BridgeError("INVALID_SCHEDULE", "单次任务必须使用含时区的未来 ISO 8601 时间") from None
+    return dt
+
+
 def now_ms():
     return time.time_ns() // 1_000_000
 
@@ -20,11 +28,12 @@ def iso(ms):
 
 def schedule(when, repeat):
     if repeat == "once":
-        dt = datetime.fromisoformat(when.replace("Z", "+00:00"))
+        dt = _parse_once(when)
         if dt.tzinfo is None or dt.timestamp() * 1000 <= now_ms():
             raise BridgeError("INVALID_SCHEDULE", "单次任务必须使用含时区的未来 ISO 8601 时间")
         return "once", iso(int(dt.timestamp() * 1000)), ""
-    if repeat not in ("daily", "weekdays", *DAYS) or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", when):
+    if (repeat not in ("daily", "weekdays", *DAYS) or not isinstance(when, str)
+            or not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", when)):
         raise BridgeError("INVALID_SCHEDULE", "重复任务使用本地时间 HH:MM 和 daily、weekdays 或 MO 至 SU")
     hour, minute = map(int, when.split(":"))
     freq = "DAILY" if repeat == "daily" else "WEEKLY;BYDAY=" + (
@@ -60,7 +69,7 @@ def rule_numbers(fields):
 
 def next_time(row):
     if row["schedule_type"] == "once":
-        dt = datetime.fromisoformat(row["scheduled_at"].replace("Z", "+00:00"))
+        dt = _parse_once(row["scheduled_at"])
         if dt.tzinfo is None or dt.timestamp() * 1000 <= now_ms():
             raise BridgeError("INVALID_SCHEDULE", "单次任务已过期或时间无效")
         return int(dt.timestamp() * 1000)
@@ -77,4 +86,3 @@ def next_time(row):
         if candidate > now and DAYS[candidate.weekday()] in days:
             return int(candidate.timestamp() * 1000)
     raise BridgeError("INVALID_SCHEDULE", "无可执行日期")
-

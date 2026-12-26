@@ -61,8 +61,12 @@ def main():
     options = parser.parse_args()
     if options.database.resolve() == (HOME / "workbuddy.db").resolve():
         raise SystemExit("拒绝读取运行中的数据库，请先复制一份静态备份再比较")
+    if options.baseline is not None and options.baseline.resolve() == (HOME / "workbuddy.db").resolve():
+        raise SystemExit("拒绝读取运行中的数据库作为 --baseline，请先复制一份静态备份再比较")
     if not options.database.is_file():
         raise SystemExit(f"找不到数据库文件 {options.database}")
+    if options.baseline is not None and not options.baseline.is_file():
+        raise SystemExit(f"找不到基线数据库文件 {options.baseline}")
     current = read_schema(options.database)
     baseline = read_schema(options.baseline) if options.baseline else None
     uri = options.database.resolve().as_uri() + "?mode=ro&immutable=1"

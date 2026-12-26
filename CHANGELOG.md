@@ -6,6 +6,27 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Malformed `when` timestamps and stored one-shot `scheduled_at` values now return
+  structured `INVALID_SCHEDULE` errors instead of raw `ValueError`/`ToolError`; other
+  non-busy SQLite failures (for example a missing or corrupt `workbuddy.db`) now return
+  structured `DB_ERROR` with a `cause` detail instead of an unstructured exception.
+- `scripts/schema_diff.py` refuses the live `workbuddy.db` when it is passed as
+  `--baseline`, and reports a missing baseline file before opening anything.
+- `wb_doctor.models.ok` now also verifies that the bridge defaults resolve against the
+  current catalog, so an unavailable env override or removed preset no longer leaves the
+  report green while writes fail with `INVALID_MODEL`.
+
+### Changed
+
+- Normalize `WORKBUDDY_MCP_DEFAULT_MODEL` like explicit model lookups, update tool
+  descriptions to refer to `wb_models.bridge_defaults`, and report a pre-existing task
+  workspace directory as `INVALID_ARGUMENT` instead of a raw `FileExistsError`.
+- Update `SECURITY.md` and the `CONTRIBUTING.md` trusted-publisher checklist to match the
+  current schema-gated version policy, explicit deleted/drifted reads and the renamed PyPI
+  project; refresh the example checkout path and fixture comment.
+
 ## [0.2.1] - 2026-12-26
 
 ### Changed

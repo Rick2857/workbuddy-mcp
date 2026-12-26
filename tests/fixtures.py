@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from workbuddy_mcp.tasks import SCHEMA, VERSION, Tasks, check_schema
 
-# Only columns touched by the bridge. The production schema hashes stay in tasks.py.
+# Only columns touched by the bridge. The production schema hashes stay in schema.py.
 TABLES = {
     "automations": """CREATE TABLE automations (
         id TEXT PRIMARY KEY, name TEXT, prompt TEXT, status TEXT, schedule_type TEXT,

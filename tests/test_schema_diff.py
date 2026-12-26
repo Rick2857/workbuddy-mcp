@@ -21,6 +21,11 @@ class SchemaDiffTests(BridgeCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("拒绝读取运行中的数据库", result.stdout + result.stderr)
 
+    def test_live_database_is_refused_as_baseline(self):
+        result = self.run_tool(self.tasks.db_path, "--baseline", HOME / "workbuddy.db")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("拒绝读取运行中的数据库", result.stdout + result.stderr)
+
     def test_synthetic_copy_reports_compatible_drift(self):
         result = self.run_tool(self.tasks.db_path)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

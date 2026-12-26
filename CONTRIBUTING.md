@@ -100,6 +100,6 @@ Participation is covered by [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 4. The `publish` workflow builds the sdist and wheel and uploads them to PyPI through
    trusted publishing; no token is stored in the repository.
 
-Configure the PyPI trusted publisher before the first release: owner `Rick2857`,
+The PyPI trusted publisher must match: project `codex-workbuddy-mcp`, owner `Rick2857`,
 repository `codex-workbuddy-MCP`, workflow `publish.yml`, environment `pypi`. If that is
 missing, the publish job fails without uploading anything.

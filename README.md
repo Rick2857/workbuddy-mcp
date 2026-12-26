@@ -103,9 +103,9 @@ uv run --locked codex-workbuddy-mcp-client list
 
 调用方应读取 `structuredContent.code`，不必解析文本或匹配中文描述：
 
-`INVALID_ARGUMENT`、`INVALID_SCHEDULE`、`INVALID_MODEL`、`MODEL_UNKNOWN`、`MODEL_CATALOG_UNAVAILABLE`、`MODEL_CATALOG_AMBIGUOUS`、`MODEL_CATALOG_EMPTY`、`TASK_NOT_FOUND`、`TASK_DRIFTED`、`RUN_NOT_FOUND`、`TASK_STATE`、`TASK_BUSY`、`DB_BUSY`、`READ_ONLY`、`PROFILE_NOT_FOUND`、`SCHEMA_UNVERIFIED`、`ACCOUNT_MISMATCH`、`ACCOUNT_AMBIGUOUS`、`BACKUP_FAILED`。
+`INVALID_ARGUMENT`、`INVALID_SCHEDULE`、`INVALID_MODEL`、`MODEL_UNKNOWN`、`MODEL_CATALOG_UNAVAILABLE`、`MODEL_CATALOG_AMBIGUOUS`、`MODEL_CATALOG_EMPTY`、`TASK_NOT_FOUND`、`TASK_DRIFTED`、`RUN_NOT_FOUND`、`TASK_STATE`、`TASK_BUSY`、`DB_BUSY`、`DB_ERROR`、`READ_ONLY`、`PROFILE_NOT_FOUND`、`SCHEMA_UNVERIFIED`、`ACCOUNT_MISMATCH`、`ACCOUNT_AMBIGUOUS`、`BACKUP_FAILED`。
 
-`retryable` 目前只对 `TASK_BUSY` 和 `DB_BUSY` 为 `true`。`TASK_BUSY` 表示目标任务正在排队或运行；`DB_BUSY` 表示 SQLite 数据库正被其它写入方占用（例如 WorkBuddy 正在写入）。两者都可以稍后重试，但原因不同，不应混用。
+`retryable` 目前只对 `TASK_BUSY` 和 `DB_BUSY` 为 `true`。`TASK_BUSY` 表示目标任务正在排队或运行；`DB_BUSY` 表示 SQLite 数据库正被其它写入方占用（例如 WorkBuddy 正在写入）。两者都可以稍后重试，但原因不同，不应混用。`DB_ERROR` 表示其它 SQLite 读取/写入失败（如数据库文件缺失或损坏），详情带 `cause`（异常类名），应先用 `wb_doctor` 检查。
 
 `TASK_NOT_FOUND` 表示任务不存在或已被软删除；`TASK_DRIFTED` 表示任务仍属于本账号、尚未删除，但名称前缀或专用工作目录已被改动，桥接已停止读写它（详情在错误文本中说明）。这类任务不会被静默忽略：`wb_doctor.tasks.drifted` / `drifted_active` 给出数量，`wb_doctor.tasks.drifted_tasks` 列出 `id / name / status / reason`，便于在 WorkBuddy 中核对或恢复。
 

@@ -33,6 +33,10 @@ class StdioTests(BridgeCase):
             self.assertTrue(tools["wb_run_once"].annotations.destructiveHint)
             self.assertTrue(tools["wb_doctor"].annotations.readOnlyHint)
             self.assertIn("runs", tools["wb_get"].outputSchema["properties"])
+            bad_when = await client.call_tool("wb_create", {"name": "bad", "prompt": "OK",
+                                                            "when": "not-a-date"})
+            self.assertTrue(bad_when.isError)
+            self.assertEqual(bad_when.structuredContent["code"], "INVALID_SCHEDULE")
             defaults = (await call(client, "wb_models"))["bridge_defaults"]
             task = await call(client, "wb_create", name="中文测试", prompt="仅回答 OK", when=self.when)
             self.assertEqual({k: task[k] for k in defaults}, defaults)

@@ -141,7 +141,8 @@ def _env_flag(raw: str, name: str) -> bool:
 def task_defaults_from_env(environ=None):
     """Bridge defaults; deployments can override them with WORKBUDDY_MCP_DEFAULT_* variables."""
     env = os.environ if environ is None else environ
-    model_id = (env.get("WORKBUDDY_MCP_DEFAULT_MODEL") or "").strip() or "deepseek-v4.1-flash"
+    model_id = re.sub(r"\s+", "-", (env.get("WORKBUDDY_MCP_DEFAULT_MODEL") or "").strip().lower()) \
+        or "deepseek-v4.1-flash"
     raw_thinking = env.get("WORKBUDDY_MCP_DEFAULT_THINKING")
     thinking = True if raw_thinking is None else _env_flag(raw_thinking, "WORKBUDDY_MCP_DEFAULT_THINKING")
     raw_effort = env.get("WORKBUDDY_MCP_DEFAULT_REASONING_EFFORT")

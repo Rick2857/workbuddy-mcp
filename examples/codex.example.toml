@@ -1,8 +1,8 @@
 # Set these absolute paths to the checkout on your machine.
 # Use a distinct server name to keep an existing installation intact.
 [mcp_servers.workbuddy_project]
-command = 'C:/projects/workbuddy-mcp/.venv/Scripts/python.exe'
-args = ['-E', '-s', '-X', 'utf8', 'C:/projects/workbuddy-mcp/server.py']
-cwd = 'C:/projects/workbuddy-mcp'
+command = 'C:/projects/codex-workbuddy-mcp/.venv/Scripts/python.exe'
+args = ['-E', '-s', '-X', 'utf8', 'C:/projects/codex-workbuddy-mcp/server.py']
+cwd = 'C:/projects/codex-workbuddy-mcp'
 enabled = true
 # To allow task changes, append '--write' to args after the script path.

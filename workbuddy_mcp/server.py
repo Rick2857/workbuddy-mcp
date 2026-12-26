@@ -164,8 +164,9 @@ def serve(tasks: Tasks):
             """Create a PAUSED local WorkBuddy AI task. For once give when as a future ISO
             timestamp with timezone. For daily, weekdays, MO, TU, WE, TH, FR, SA or SU,
             give when as local HH:MM. Uses a dedicated folder and default permissions.
-            Defaults: deepseek-v4.1-flash, thinking=true, reasoning_effort=max, context_window=1000000.
-            Override individual fields as requested. Other models inherit compatible settings only.
+            Omitted options use the bridge defaults reported by wb_models.bridge_defaults
+            (environment overrides apply). Override individual fields as requested. Other models
+            inherit compatible settings only.
             context_window accepts a preset token count or a decimal K/M label.
             Pass your own task_id (UUID) to make retries idempotent: the same fields return the
             existing paused task with idempotent=true, different fields are rejected.
@@ -179,7 +180,8 @@ def serve(tasks: Tasks):
                          reasoning_effort: str | None = None,
                          context_window: StrictInt | str | None = None) -> TaskSummary:
             """Replace the model settings of a PAUSED bridge task. Omitted options use compatible
-            bridge defaults (thinking on, max, 1M). Leaves the task paused."""
+            bridge defaults reported by wb_models.bridge_defaults (environment overrides apply).
+            Leaves the task paused."""
             return cast(TaskSummary, tasks.change(
                 task_id, "configure",
                 model=dict(model_id=model_id, thinking=thinking,

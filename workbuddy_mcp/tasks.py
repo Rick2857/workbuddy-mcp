@@ -248,7 +248,11 @@ class Tasks:
             if is_busy_error(error):
                 raise BusyError("WorkBuddy 数据库正忙（可能正在写入），请稍后重试", code="DB_BUSY",
                                 details={"cause": "database_locked"}) from error
-            raise
+            raise BridgeError(
+                "DB_ERROR",
+                "无法读取或写入 WorkBuddy 数据库；请确认 WorkBuddy 已启动、数据库未损坏，并用 wb_doctor 检查",
+                {"cause": type(error).__name__},
+            ) from error
 
     def cwd(self, task_id):
         try:
@@ -390,6 +394,12 @@ class Tasks:
                 pass
         try:
             report["models"].update(ok=True, count=len(catalog(self.profile)))
+            # A catalog can parse while the configured bridge defaults are no longer available
+            # for the preferred model; doctor.ok must not hide that write-time failure.
+            try:
+                resolve(self.profile)
+            except BridgeError as error:
+                report["models"].update(ok=False, reason=error.code)
         except BridgeError as error:
             report["models"]["reason"] = error.code
         except Exception:  # A diagnostic probe must not abort the rest of the report.
@@ -520,7 +530,11 @@ class Tasks:
                         VALUES (?,?,?,'PAUSED',?,?,?,?,'task','default',?,'confirmed',?,?,?,?,?,?)""",
                            (task_id, PREFIX + name.strip(), prompt, kind, at, rule,
                             json.dumps([str(cwd)], ensure_ascii=False), uid, now, now, *model))
-                cwd.mkdir(parents=True, exist_ok=False)
+                try:
+                    cwd.mkdir(parents=True, exist_ok=False)
+                except FileExistsError:
+                    raise BridgeError("INVALID_ARGUMENT",
+                                      "任务工作目录已存在，请使用新的 task_id 或先清理残留目录") from None
                 made = True
                 return self.summary(self.lookup(db, uid, task_id))
         except BaseException:

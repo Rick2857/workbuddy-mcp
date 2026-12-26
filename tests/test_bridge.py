@@ -101,6 +101,21 @@ class BridgeTests(BridgeCase):
             with self.assertRaises(ValueError):
                 schedule(when, repeat)
 
+    def test_malformed_schedule_time_is_structured(self):
+        for when in ("not-a-date", "2026-13-40T99:99:99Z", "", "09:00"):
+            with self.subTest(when=when):
+                with self.assertRaises(BridgeError) as caught:
+                    schedule(when, "once")
+                self.assertEqual(caught.exception.code, "INVALID_SCHEDULE")
+        with self.assertRaises(BridgeError) as caught:
+            schedule(None, "once")
+        self.assertEqual(caught.exception.code, "INVALID_SCHEDULE")
+        tid = self.tasks.create("坏时间", "OK", self.when)["id"]
+        self.db.execute("UPDATE automations SET scheduled_at='not-a-date' WHERE id=?", (tid,))
+        with self.assertRaises(BridgeError) as caught:
+            self.tasks.change(tid, "enable")
+        self.assertEqual(caught.exception.code, "INVALID_SCHEDULE")
+
     def test_unparsable_rrule_is_reported_not_raised_as_keyerror(self):
         tid = self.tasks.create("规则", "OK", self.when)["id"]
         for rrule in ("FREQ=DAILY;INTERVAL=1", "FREQ=DAILY;BYHOUR=9",
@@ -129,6 +144,16 @@ class BridgeTests(BridgeCase):
         self.assertEqual(self.db.execute("SELECT count(*) FROM automations").fetchone(), (0,))
         workspaces = self.tasks.state / "tasks"
         self.assertEqual(list(workspaces.glob("*")) if workspaces.is_dir() else [], [])
+
+    def test_preexisting_workspace_dir_is_structured_and_rolled_back(self):
+        tid = str(uuid.uuid4())
+        cwd = self.tasks.cwd(tid)
+        cwd.mkdir(parents=True)
+        with self.assertRaises(BridgeError) as caught:
+            self.tasks.create("目录占用", "OK", self.when, task_id=tid)
+        self.assertEqual(caught.exception.code, "INVALID_ARGUMENT")
+        self.assertEqual(self.tasks.list()["tasks"], [])
+        self.assertTrue(cwd.is_dir())
 
     def test_corrupt_json_degrades_instead_of_failing(self):
         tid = self.tasks.create("损坏记录", "OK", self.when)["id"]
@@ -194,6 +219,23 @@ class BridgeTests(BridgeCase):
         with self.assertRaises(ReadOnlyError) as readonly:
             Tasks(self.root).create("只读", "OK", self.when)
         self.assertEqual(readonly.exception.code, "READ_ONLY")
+
+    def test_database_access_failure_is_structured(self):
+        profile = self.root / "broken-profile"
+        profile.mkdir()
+        (profile / "last-launch.json").write_text(json.dumps({"version": VERSION}))
+        uid = str(uuid.uuid4())
+        (profile / f"user-{uid}-personal").mkdir()
+        broken = Tasks(profile, self.root / "broken-state", write=True)
+        with self.assertRaises(BridgeError) as missing:
+            broken.list()
+        self.assertEqual(missing.exception.code, "DB_ERROR")
+        self.assertEqual(missing.exception.details, {"cause": "OperationalError"})
+        (profile / "workbuddy.db").write_bytes(b"not a sqlite database")
+        with self.assertRaises(BridgeError) as corrupt:
+            broken.list()
+        self.assertEqual(corrupt.exception.code, "DB_ERROR")
+        self.assertEqual(corrupt.exception.details, {"cause": "DatabaseError"})
 
     def test_old_backups_are_pruned(self):
         directory = self.tasks.state / "backups"
@@ -539,6 +581,10 @@ class BridgeTests(BridgeCase):
 
     def test_unavailable_default_is_not_silently_downgraded(self):
         model_fixture(self.root, [300000, 600000])
+        report = self.tasks.doctor()
+        self.assertFalse(report["models"]["ok"])
+        self.assertEqual(report["models"]["reason"], "INVALID_MODEL")
+        self.assertFalse(report["ok"])
         with self.assertRaises(ValueError):
             self.tasks.create("失效档位", "OK", self.when)
         self.assertEqual(self.tasks.list()["tasks"], [])
@@ -926,6 +972,8 @@ class BridgeTests(BridgeCase):
                                          "WORKBUDDY_MCP_DEFAULT_CONTEXT_WINDOW": "600K"})
         self.assertEqual(custom, dict(model_id="switchable", thinking=False,
                                       reasoning_effort=None, context_window=600000))
+        normalized = task_defaults_from_env({"WORKBUDDY_MCP_DEFAULT_MODEL": " DeepSeek V4.1 Flash "})
+        self.assertEqual(normalized["model_id"], "deepseek-v4.1-flash")
         with self.assertRaises(RuntimeError):
             task_defaults_from_env({"WORKBUDDY_MCP_DEFAULT_THINKING": "maybe"})
         with self.assertRaises(RuntimeError):
